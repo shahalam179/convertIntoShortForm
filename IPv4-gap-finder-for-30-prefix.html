@@ -1,0 +1,266 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>IPv4 gap finder</title>
+<meta name="claude:search" content="Paste a list of IPv4 addresses and the tool sorts them, then marks the addresses that are missing between them at the block size of the chosen prefix length (for /30, every 4 addresses). Used addresses and available gap addresses are shown in one list with copy buttons. Also called IP address planner, free IP finder, subnet gap checker.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+  /* Layout: input panel left, merged used/available list right; stacks to one column on phones. */
+  :root {
+    --bg: #f3f5f6;
+    --panel: #ffffff;
+    --fg: #14232b;
+    --muted: #5d6f78;
+    --line: #d8e0e4;
+    --accent: #0b7a75;
+    --accent-soft: #d9f1ee;
+    --used-soft: #e9eef1;
+    --bad: #b3261e;
+    --bad-soft: #fbe4e2;
+    --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1a1f;
+      --panel: #16252c;
+      --fg: #e4eef1;
+      --muted: #8ea3ac;
+      --line: #2a3d46;
+      --accent: #4fd1c5;
+      --accent-soft: #123b39;
+      --used-soft: #1f3039;
+      --bad: #ff8a80;
+      --bad-soft: #3d1f1f;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1a1f;
+    --panel: #16252c;
+    --fg: #e4eef1;
+    --muted: #8ea3ac;
+    --line: #2a3d46;
+    --accent: #4fd1c5;
+    --accent-soft: #123b39;
+    --used-soft: #1f3039;
+    --bad: #ff8a80;
+    --bad-soft: #3d1f1f;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.5;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 28px 40px;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+  .lede { margin: 6px 0 0; color: var(--muted); max-width: 62ch; }
+  .grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  label, .label { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  textarea, select {
+    width: 100%; font: inherit; color: var(--fg); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  }
+  textarea { font-family: var(--font-mono); font-size: 0.92rem; min-height: 200px; resize: vertical; line-height: 1.6; }
+  textarea.out { min-height: 90px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    font: inherit; font-weight: 500; color: var(--fg); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+  .hint { font-size: 0.85rem; color: var(--muted); margin: 0; }
+  code { font-family: var(--font-mono); font-size: 0.9em; }
+
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { font-size: 0.82rem; padding: 3px 10px; border-radius: 999px; background: var(--used-soft); font-variant-numeric: tabular-nums; }
+  .chip.free { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .chip.bad { background: var(--bad-soft); color: var(--bad); font-weight: 600; }
+
+  .list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; max-height: 460px; overflow-y: auto; }
+  .list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 12px; font-family: var(--font-mono); font-size: 0.92rem; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .list li:first-child { border-top: 0; }
+  .list li.used { background: var(--panel); }
+  .list li.free { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .tag { font-family: var(--font-body); font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+  .free .tag { color: var(--accent); }
+  .empty { padding: 22px 12px; text-align: center; color: var(--muted); font-size: 0.92rem; }
+  .invalid { color: var(--bad); font-size: 0.88rem; margin: 0; overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: no-preference) { button { transition: border-color 0.15s; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>IPv4 gap finder</h1>
+    <p class="lede">Paste any plain text. The tool finds the IPv4 addresses in it, sorts them and marks the addresses that are missing between them, one block apart for the prefix length you choose.</p>
+  </header>
+
+  <div class="grid">
+    <section class="panel" aria-label="Input">
+      <div class="field">
+        <label for="ips">Plain text</label>
+        <textarea id="ips" spellcheck="false" autocomplete="off" placeholder="Paste any text: logs, emails, config files, notes."></textarea>
+        <p class="hint">IPv4 addresses are picked out of the text automatically. Version numbers like <code>1.2.3.4.5</code> are skipped, and a <code>/30</code> suffix is ignored.</p>
+      </div>
+      <div class="field">
+        <label for="prefix">Prefix length</label>
+        <select id="prefix"></select>
+        <p class="hint" id="prefixHint"></p>
+      </div>
+      <div class="row">
+        <button type="button" class="primary" id="example">Load example</button>
+        <button type="button" id="clear">Clear</button>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Result" aria-live="polite">
+      <div class="stats" id="stats"></div>
+      <ul class="list" id="list"></ul>
+      <p class="invalid" id="invalid" hidden></p>
+      <div class="field">
+        <label for="freeOut">Available addresses</label>
+        <textarea id="freeOut" class="out" readonly></textarea>
+      </div>
+      <div class="row">
+        <button type="button" id="copy">Copy available</button>
+        <span class="hint" id="copyNote"></span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  var MAX_FREE = 5000;
+  var EXAMPLE = "Dec 19 14:02 sshd: accepted login from 172.16.0.10 port 22\nping reply from 172.16.0.14: time=2ms\nuplink gateway: 172.16.0.22/30, bad entry 999.1.1.1 skipped\nbackup job on 172.16.0.10 finished (2.4.1 build)";
+
+  var ipsEl = document.getElementById("ips");
+  var prefixEl = document.getElementById("prefix");
+  var prefixHint = document.getElementById("prefixHint");
+  var statsEl = document.getElementById("stats");
+  var listEl = document.getElementById("list");
+  var invalidEl = document.getElementById("invalid");
+  var freeOut = document.getElementById("freeOut");
+  var copyNote = document.getElementById("copyNote");
+
+  for (var p = 31; p >= 24; p--) {
+    var o = document.createElement("option");
+    o.value = String(p);
+    o.textContent = "/" + p + " (step " + Math.pow(2, 32 - p) + ")";
+    if (p === 30) o.selected = true;
+    prefixEl.appendChild(o);
+  }
+
+  function toInt(s) {
+    var m = s.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m) return null;
+    var n = 0;
+    for (var i = 1; i <= 4; i++) {
+      var v = Number(m[i]);
+      if (v > 255) return null;
+      n = n * 256 + v;
+    }
+    return n;
+  }
+  function toIp(n) {
+    return [Math.floor(n / 16777216) % 256, Math.floor(n / 65536) % 256, Math.floor(n / 256) % 256, n % 256].join(".");
+  }
+  function chip(text, cls) {
+    var s = document.createElement("span");
+    s.className = "chip" + (cls ? " " + cls : "");
+    s.textContent = text;
+    return s;
+  }
+
+  function render() {
+    var step = Math.pow(2, 32 - Number(prefixEl.value));
+    prefixHint.textContent = "Each /" + prefixEl.value + " block holds " + step + " addresses, so neighbouring entries sit " + step + " apart.";
+
+    var found = ipsEl.value.match(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)/g) || [];
+    var used = {}, bad = [], dup = 0;
+    found.forEach(function (t) {
+      var n = toInt(t);
+      if (n === null) { if (bad.indexOf(t) < 0) bad.push(t); }
+      else if (used[n]) dup++;
+      else used[n] = true;
+    });
+    var nums = Object.keys(used).map(Number).sort(function (a, b) { return a - b; });
+
+    var rows = [], freeCount = 0, truncated = false, freeList = [];
+    for (var i = 0; i < nums.length; i++) {
+      rows.push({ ip: nums[i], free: false });
+      if (i + 1 < nums.length) {
+        for (var n = nums[i] + step; n < nums[i + 1]; n += step) {
+          if (used[n]) continue;
+          if (freeCount >= MAX_FREE) { truncated = true; break; }
+          rows.push({ ip: n, free: true });
+          freeList.push(toIp(n));
+          freeCount++;
+        }
+      }
+    }
+
+    statsEl.textContent = "";
+    statsEl.appendChild(chip(nums.length + " used"));
+    statsEl.appendChild(chip(freeCount + " available", "free"));
+    if (dup) statsEl.appendChild(chip(dup + " duplicate" + (dup > 1 ? "s" : "")));
+    if (bad.length) statsEl.appendChild(chip(bad.length + " invalid", "bad"));
+
+    listEl.textContent = "";
+    if (!rows.length) {
+      var li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "Paste text that contains at least two IPv4 addresses to see the gaps between them.";
+      listEl.appendChild(li);
+    } else {
+      rows.forEach(function (r) {
+        var li = document.createElement("li");
+        li.className = r.free ? "free" : "used";
+        var a = document.createElement("span");
+        a.textContent = toIp(r.ip);
+        var t = document.createElement("span");
+        t.className = "tag";
+        t.textContent = r.free ? "available" : "used";
+        li.appendChild(a);
+        li.appendChild(t);
+        listEl.appendChild(li);
+      });
+    }
+
+    invalidEl.hidden = !bad.length;
+    invalidEl.textContent = bad.length ? "Ignored (an octet is above 255): " + bad.join(", ") : "";
+    freeOut.value = freeList.join("\n");
+    copyNote.textContent = truncated ? "Showing the first " + MAX_FREE + " gaps." : "";
+  }
+
+  ipsEl.addEventListener("input", render);
+  prefixEl.addEventListener("change", render);
+  document.getElementById("example").addEventListener("click", function () { ipsEl.value = EXAMPLE; render(); });
+  document.getElementById("clear").addEventListener("click", function () { ipsEl.value = ""; render(); ipsEl.focus(); });
+  document.getElementById("copy").addEventListener("click", function () {
+    if (!freeOut.value) { copyNote.textContent = "Nothing to copy yet."; return; }
+    function manual() { freeOut.focus(); freeOut.select(); copyNote.textContent = "Selected. Press Ctrl+C to copy."; }
+    try {
+      navigator.clipboard.writeText(freeOut.value).then(function () { copyNote.textContent = "Copied."; }, manual);
+    } catch (e) { manual(); }
+  });
+
+  ipsEl.value = EXAMPLE;
+  render();
+})();
+</script>
+
+</body></html>
